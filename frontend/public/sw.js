@@ -26,6 +26,9 @@ self.addEventListener('install', (event) => {
 
 // Fetch event - network-first for HTML, cache-first for assets
 self.addEventListener('fetch', (event) => {
+  // Third-party resources such as map tiles follow their provider's cache policy.
+  if (new URL(event.request.url).origin !== self.location.origin) return;
+
   // Skip caching for API calls, WebSocket connections, and version files
   if (event.request.url.includes('/api/') ||
       event.request.url.includes('/socket.io/') ||

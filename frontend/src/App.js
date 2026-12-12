@@ -7,9 +7,11 @@ import {
   AppBar,
   Toolbar,
   Typography,
-  Box
+  Box,
+  Button
 } from '@mui/material';
 import SignalMeter from './components/SignalMeter';
+import PointingHelper from './components/PointingHelper';
 import UpdatePrompt from './components/UpdatePrompt';
 import { BUILD_HASH } from './buildVersion';
 
@@ -43,6 +45,7 @@ const VERSION_CHECK_INTERVAL = 5 * 60 * 1000; // 5 minutes
 function App() {
   const [showUpdatePrompt, setShowUpdatePrompt] = useState(false);
   const [dismissedUntil, setDismissedUntil] = useState(0);
+  const [showPointing, setShowPointing] = useState(false);
 
   const checkVersion = useCallback(async () => {
     // Skip if dev version or currently dismissed
@@ -90,6 +93,10 @@ function App() {
           </Toolbar>
         </AppBar>
         <Container maxWidth="md" sx={{ mt: 1, px: 1 }}>
+          <Button size="small" onClick={() => setShowPointing(!showPointing)} aria-expanded={showPointing}>
+            {showPointing ? 'Hide antenna pointing guide' : 'Antenna pointing guide (U.S.)'}
+          </Button>
+          {showPointing && <PointingHelper />}
           <SignalMeter />
         </Container>
       </Box>

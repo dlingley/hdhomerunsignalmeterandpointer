@@ -9,6 +9,7 @@ A modern web application that replaces the discontinued HDHomeRun Signal Android
 - **Real-time Signal Monitoring**: Live updates of signal strength, SNR quality, and symbol quality with dBm/dB estimates
 - **Session Markers**: Each signal meter (strength, SNR, symbol quality) shows three reference points for the current channel: the live reading, a faded high-water mark showing the best reading so far, and a ▲ caret marking the starting reading from when the channel first locked. Hover over a meter to see Now / Start / Peak values.
 - **Antenna Tuning Mode**: Monitor all tuners simultaneously with real-time graphs for optimal antenna positioning
+- **U.S. Antenna Pointing Guide**: Find nearby licensed TV transmitters by address or coordinates, see their bearings on a map, and inspect terrain profiles and basic signal estimates
 - **Direct Channel Tuning**: Quickly tune to specific channels with channel up/down controls
 - **Multi-tuner Support**: Switch between tuners on devices that support multiple tuners
 - **ATSC 3.0 Support**: Displays PLP and L1 information for NextGen TV broadcasts (US)
@@ -119,6 +120,14 @@ Perfect for aligning your antenna for optimal signal reception:
    - Then maximize SNR quality for better reception in varying conditions
    - Signal strength helps with initial rough positioning
 6. **Return to Normal Mode**: Click the satellite icon again
+
+### U.S. Antenna Pointing Guide
+
+Open **Antenna pointing guide (U.S.)**, enter a complete street address or latitude and longitude, and find towers. Check the matched address, select a transmitter on the map or in the station list, and aim toward the displayed **true-north** bearing. A magnetic compass needs the local magnetic declination correction. The map searches licensed FCC transmitter records within 160 km; a nearby record is not a guarantee of reception. RF channels are transmitter frequencies and can differ from virtual channel numbers shown on your TV.
+
+The selected path's 31-point USGS ground-elevation profile compares sampled terrain, approximately corrected for Earth curvature, with a direct path when FCC transmitter height is available. Set your antenna height above ground for the comparison. Trees, buildings, terrain between samples, diffraction, and Fresnel clearance are not modeled. Maximum transmitter ERP, frequency and distance are also shown as an ideal free-space reference, not a received-power or coverage prediction. Directional transmitters may radiate less toward you. Fine-tune using the live symbol-quality and SNR meters.
+
+This feature requires internet access. Address lookup sends the address to the [U.S. Census Geocoder](https://geocoding.geo.census.gov/); FCC station lookup and [USGS elevation queries](https://epqs.nationalmap.gov/) send location coordinates to those agencies. The map requests tiles from OpenStreetMap, which can reveal the viewed area and your IP address. This app does not intentionally save the address. Coordinates are limited to 18–72° N and 180–60° W; some U.S. territories and locations east of the antimeridian are not covered. Agency data or services may be unavailable or incomplete.
 
 ## Configuration
 
