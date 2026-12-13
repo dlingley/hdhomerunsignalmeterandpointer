@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  ThemeProvider,
+  TextField, MenuItem, ThemeProvider,
   createTheme,
   CssBaseline,
   Container,
@@ -18,11 +18,13 @@ import { BUILD_HASH } from './buildVersion';
 const darkTheme = createTheme({
   palette: {
     mode: 'dark',
+    success: { main: '#65CEFF' },
+    error: { main: '#E9A3DA' },
     primary: {
-      main: '#4CAF50',
+      main: '#65CEFF',
     },
     secondary: {
-      main: '#FF9800',
+      main: '#FFD166',
     },
     background: {
       default: '#1e1e1e',
@@ -45,6 +47,8 @@ const VERSION_CHECK_INTERVAL = 5 * 60 * 1000; // 5 minutes
 function App() {
   const [showUpdatePrompt, setShowUpdatePrompt] = useState(false);
   const [dismissedUntil, setDismissedUntil] = useState(0);
+  const [mount, setMount] = useState(() => localStorage.getItem('antennaMount') || 'fixed');
+  const [bearings, setBearings] = useState({});
   const [showPointing, setShowPointing] = useState(false);
 
   const checkVersion = useCallback(async () => {
@@ -93,11 +97,20 @@ function App() {
           </Toolbar>
         </AppBar>
         <Container maxWidth="md" sx={{ mt: 1, px: 1 }}>
+          <TextField select size="small" label="Antenna" value={mount} sx={{ my: 1, mr: 1, maxWidth: '100%' }}
+            onChange={e => {
+              setMount(e.target.value);
+              localStorage.setItem('antennaMount', e.target.value);
+            }}>
+            <MenuItem value="fixed">ClearStream 2V / 4V · Fixed bar</MenuItem>
+            <MenuItem value="separate">Loops + separately adjustable VHF bar</MenuItem>
+            <MenuItem value="generic">Other antenna</MenuItem>
+          </TextField>
           <Button size="small" onClick={() => setShowPointing(!showPointing)} aria-expanded={showPointing}>
             {showPointing ? 'Hide antenna pointing guide' : 'Antenna pointing guide (U.S.)'}
           </Button>
-          {showPointing && <PointingHelper />}
-          <SignalMeter />
+          {showPointing && <PointingHelper mount={mount} setBearings={setBearings} />}
+          <SignalMeter mount={mount} bearings={bearings} />
         </Container>
       </Box>
     </ThemeProvider>

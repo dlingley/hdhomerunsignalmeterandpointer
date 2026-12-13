@@ -1,3 +1,4 @@
+const { hasLock, comparisonRoutes } = require('./compare');
 const express = require('express');
 const { createServer } = require('http');
 const { Server } = require('socket.io');
@@ -18,7 +19,7 @@ const io = new Server(server, {
 app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
-app.use('/api/pointing', require('./pointing').router());
+
 
 class HDHomeRunController {
   constructor() {
@@ -402,7 +403,7 @@ class HDHomeRunController {
           }
         });
 
-        status.lock = status.lock !== undefined;
+        status.lock = hasLock(status.lock);
         
         // Extract dB values from debug output with educated conversion
         if (debugResult) {
@@ -830,6 +831,24 @@ class HDHomeRunController {
 }
 
 const hdhrController = new HDHomeRunController();
+const recording = require('./runs').runRoutes(app, hdhrController);
+require('./reception').receptionRoutes(app, hdhrController, recording);
+comparisonRoutes(app, hdhrController);
+app.use('/api/pointing', require('./pointing').router(fetch, async () => {
+  const devices = hdhrController.devices.length ? hdhrController.devices : await hdhrController.discoverDevices();
+  const tuner = devices.find(d => d.online && require('net').isIPv4(d.ip));
+  if (!tuner) return [];
+  const read = async query => {
+    const response = await fetch(`http://${tuner.ip}/lineup.json?${query}`, {
+      signal: AbortSignal.timeout(2500), redirect: 'error'
+    });
+    if (!response.ok) throw new Error('Lineup unavailable');
+    return response.json();
+  };
+  const [current, all] = await Promise.all([read('tuning'), read('show=all&tuning').catch(() => [])]);
+  const numbers = new Set(current.map(ch => ch.GuideNumber));
+  return current.concat(all.filter(ch => !numbers.has(ch.GuideNumber)).map(ch => ({ ...ch, savedOnly: true })));
+}));
 
 // API Routes
 app.get('/api/devices', async (req, res) => {

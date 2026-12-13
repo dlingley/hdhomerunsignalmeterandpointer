@@ -102,3 +102,13 @@ ehthumbs.db
 Thumbs.db
 
 deploy-to-prod
+
+# Private local deployment, certificates, tuner measurements and station exports
+/.local/
+antenna-runs/
+reception.json
+lineup.json
+stations.json
+*.key
+*.pem
+*.pin

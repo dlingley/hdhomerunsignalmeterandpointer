@@ -17,6 +17,7 @@ RUN apt-get update && apt-get install -y \
     ca-certificates \
     gnupg \
     lsb-release \
+    iputils-ping \
     hdhomerun-config \
     libhdhomerun-dev \
     && rm -rf /var/lib/apt/lists/*

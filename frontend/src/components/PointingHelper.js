@@ -1,9 +1,34 @@
+import { aim, element } from '../antennaGuide';
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Alert, Box, Button, Card, CardContent, CircularProgress, FormControl, InputLabel, MenuItem, Select, TextField, Typography } from '@mui/material';
-import { CircleMarker, MapContainer, Polyline, Popup, TileLayer, useMap } from 'react-leaflet';
+import { Marker, MapContainer, Polyline, Popup, TileLayer, useMap } from 'react-leaflet';
 import { Line } from 'react-chartjs-2';
+import { divIcon } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+
+const stationName = s => {
+  const major = s.virtual || (s.channels || s.savedChannels)?.[0]?.number.split('.')[0];
+  return major ? `${s.call} ${major}` : s.call;
+};
+const stationLabel = s => `${stationName(s)} · RF ${s.rf} · ${s.distanceKm.toFixed(1)} km`;
+const channelList = channels => channels.map(ch => `${ch.number} ${ch.name || ''}`).join(' · ');
+const status = s => s.channels ? '✓ My channels' : s.reference ? '★ Try' : '○ Other';
+const markerIcons = {};
+function markerIcon(kind, active = false) {
+  const key = kind + active;
+  const [symbol, background, radius] = {
+    home: ['H', '#382062', '50%'], current: ['✓', '#005a91', '4px'],
+    try: ['★', '#ffcf46', '50%'], other: ['○', '#ffffff', '50%']
+  }[kind];
+  const ink = kind === 'home' || kind === 'current' ? '#fff' : '#111';
+  const size = active ? 30 : kind === 'other' ? 16 : 23;
+  if (!markerIcons[key]) markerIcons[key] = divIcon({
+    className: 'pointing-marker', iconSize: [size, size],
+    html: `<span style="display:grid;place-items:center;box-sizing:border-box;width:100%;height:100%;font:bold ${size - 6}px/1 sans-serif;background:${background};color:${ink};border:2px solid #111;border-radius:${radius};box-shadow:0 0 0 2px white${active ? ',0 0 0 5px black' : ''}">${symbol}</span>`
+  });
+  return markerIcons[key];
+}
 
 function FitMap({ home, stations }) {
   const map = useMap();
@@ -23,7 +48,7 @@ function errorText(error) {
   return error.response?.data?.error || 'Request failed. Check your connection and try again.';
 }
 
-export default function PointingHelper() {
+export default function PointingHelper({ mount, setBearings }) {
   const [address, setAddress] = useState('');
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
@@ -38,18 +63,43 @@ export default function PointingHelper() {
   const [error, setError] = useState('');
   const [profileError, setProfileError] = useState('');
   const [tileError, setTileError] = useState(false);
-  const selected = stations.find(s => s.id === selectedId);
+  const [filter, setFilter] = useState('all');
+  const current = useMemo(() => stations.filter(s => s.channels), [stations]);
+  const suggestions = useMemo(() => stations.filter(s => s.reference)
+    .sort((a, b) => a.distanceKm - b.distanceKm), [stations]);
+  const visible = filter === 'mine' ? current : filter === 'try' ? suggestions : stations;
+  const selected = visible.find(s => s.id === selectedId) || visible[0];
+
+  const sites = useMemo(() => {
+    const groups = new Map();
+    for (const station of visible) {
+      const key = `${station.lat},${station.lon}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(station);
+    }
+    return Array.from(groups.values());
+  }, [visible]);
 
   const findStations = async (point) => {
     setHome(null);
+    setBearings({});
     setStations([]);
     setSelectedId('');
+    setFilter('all');
     setProfile(null);
     setTileError(false);
     const response = await axios.post('/api/pointing/stations', { home: point });
     setHome(point);
     setStations(response.data.stations);
-    setSelectedId(response.data.stations[0]?.id || '');
+    // Keep only matched bearings in memory when the guide is collapsed.
+    const directions = { declination: response.data.declination };
+    for (const station of response.data.stations) {
+      for (const channel of station.channels || []) {
+        directions[station.frequencyMHz + '/' + channel.number] = station.bearing;
+      }
+    }
+    setBearings(directions);
+    setSelectedId(response.data.stations.find(s => s.channels)?.id || '');
   };
 
   const handleAddress = async (event) => {
@@ -57,8 +107,10 @@ export default function PointingHelper() {
     setError('');
     setMatched('');
     setHome(null);
+    setBearings({});
     setStations([]);
     setSelectedId('');
+    setFilter('all');
     setBusy(true);
     try {
       const { data } = await axios.post('/api/pointing/geocode', { address });
@@ -133,10 +185,10 @@ export default function PointingHelper() {
   const chartData = profile && analysis ? {
     labels: profile.map(p => p.distanceKm.toFixed(1)),
     datasets: [
-      { label: 'Ground elevation', data: profile.map(p => p.elevationM), borderColor: '#4caf50', backgroundColor: 'rgba(76,175,80,.2)', fill: true, pointRadius: 0 },
+      { label: 'Ground elevation', data: profile.map(p => p.elevationM), borderColor: '#65ceff', backgroundColor: 'rgba(101,206,255,.2)', fill: true, pointRadius: 0 },
       ...(analysis.canCompare ? [
-        { label: 'Ground + Earth curvature', data: analysis.apparentGround, borderColor: '#ff9800', borderDash: [4, 4], pointRadius: 0 },
-        { label: 'Approximate antenna path', data: analysis.line, borderColor: '#90caf9', pointRadius: 0 }
+        { label: 'Ground + Earth curvature', data: analysis.apparentGround, borderColor: '#ffd166', borderDash: [4, 4], pointRadius: 0 },
+        { label: 'Approximate antenna path', data: analysis.line, borderColor: '#ffffff', borderDash: [12, 3, 2, 3], pointRadius: 0 }
       ] : [])
     ]
   } : null;
@@ -155,8 +207,8 @@ export default function PointingHelper() {
           Adjust slowly while watching symbol quality and SNR.
         </Typography>
         <Alert severity="info" sx={{ mb: 2 }}>
-          Address lookup sends your address to the U.S. Census Bureau. Tower and terrain lookups send coordinates to the FCC and USGS;
-          map tiles are requested from OpenStreetMap. These services require internet access.
+          Address lookup sends your address to the U.S. Census Bureau. Tower and terrain lookups send coordinates to the FCC and Open-Meteo, respectively.
+          Map tiles are requested from OpenStreetMap. These services require internet access.
         </Alert>
         <Box component="form" onSubmit={handleAddress} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 1 }}>
           <TextField label="U.S. street address, city, state or ZIP" value={address} onChange={e => setAddress(e.target.value)} size="small" sx={{ flex: '1 1 270px' }} />
@@ -172,36 +224,83 @@ export default function PointingHelper() {
         {matched && <Typography variant="body2">Census match: {matched}. Verify this is the intended address.</Typography>}
         {home && <>
           <Typography variant="body2" sx={{ my: 1 }}>
-            {stations.length} licensed transmitter records within 160 km. Nearby does not necessarily mean receivable.
+            {current.reduce((n, s) => n + s.channels.length, 0)} lineup channels matched to {current.length} of {stations.length} licensed transmitters within 160 km.
           </Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            {[
+              ['all', 'All towers', stations], ['mine', '✓ My channels only', current], ['try', '★ Good-day picks', suggestions]
+            ].map(([key, label, list]) => (
+              <Button key={key} size="small" disabled={!list.length} aria-pressed={filter === key}
+                variant={filter === key ? 'contained' : 'outlined'} onClick={() => {
+                  setFilter(key);
+                  setSelectedId(list.find(s => s.id === selected?.id)?.id || list[0]?.id || '');
+                }}>{label} ({list.length})</Button>
+            ))}
+          </Box>
+          <Typography variant="body2" sx={{ my: 1 }}>
+            H Home · ✓ In lineup · ★ Worth trying · ○ Other · Double outline marks your selection
+          </Typography>
+          {!current.length && <Alert severity="info">No lineup matches. Check that your HDHomeRun is online and has a saved lineup.</Alert>}
+          {filter !== 'mine' && suggestions.length > 0 && <Box sx={{ mb: 1.5 }}>
+            <Typography variant="subtitle2">Worth trying on good days</Typography>
+            <Typography variant="body2">
+              These are in the tuner’s extended list, within 25° of a lineup tower and at most 1.6 times as far away.
+              Entries may be old or disabled. Terrain, interference and weather can affect reception.
+            </Typography>
+            {suggestions.map(s => <Button key={s.id} size="small" sx={{ display: 'block', textAlign: 'left', textTransform: 'none' }}
+              onClick={() => setSelectedId(s.id)}>
+              ★ {stationLabel(s)} · {Math.round(s.bearing)}° true · {Math.round(s.reference.offset)}° from {s.reference.call}
+            </Button>)}
+          </Box>}
           {tileError && <Alert severity="warning">Some map tiles could not be loaded. Check your internet connection.</Alert>}
           <MapContainer center={[home.lat, home.lon]} zoom={9} scrollWheelZoom={false} style={{ height: 350, width: '100%', zIndex: 0 }}>
             <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap contributors"
               eventHandlers={{ tileerror: () => setTileError(true) }} />
-            <FitMap home={home} stations={stations} />
-            <CircleMarker center={[home.lat, home.lon]} radius={8} pathOptions={{ color: '#1976d2' }}><Popup>Your location</Popup></CircleMarker>
-            {stations.map(station => (
-              <CircleMarker key={station.id} center={[station.lat, station.lon]} radius={station.id === selectedId ? 8 : 5}
-                pathOptions={{ color: station.id === selectedId ? '#ff9800' : '#d32f2f' }}
-                eventHandlers={{ click: () => setSelectedId(station.id) }}>
-                <Popup>{station.call}, RF {station.rf}</Popup>
-              </CircleMarker>
-            ))}
-            {selected && <Polyline positions={[[home.lat, home.lon], [selected.lat, selected.lon]]} pathOptions={{ color: '#ff9800' }} />}
+            <FitMap home={home} stations={visible} />
+            <Marker position={[home.lat, home.lon]} icon={markerIcon('home')} title="Home"><Popup>Your location</Popup></Marker>
+            {sites.map(site => {
+              const first = site[0];
+              const active = site.some(s => s.id === selected?.id);
+              const preferred = site.find(s => s.channels) || site.find(s => s.reference) || first;
+              const kind = preferred.channels ? 'current' : preferred.reference ? 'try' : 'other';
+              return (
+                <Marker key={first.id} position={[first.lat, first.lon]} icon={markerIcon(kind, active)}
+                  title={site.map(s => stationName(s) + ' ' + status(s)).join(', ')}
+                  zIndexOffset={active ? 1000 : kind === 'other' ? 0 : 500}
+                  eventHandlers={{ click: () => { if (!active) setSelectedId(preferred.id); } }}>
+                  <Popup>{site.map(s => (
+                    <button key={s.id} type="button" style={{ display: 'block', cursor: 'pointer' }}
+                      onClick={() => setSelectedId(s.id)}>{status(s)} · {stationName(s)} · RF {s.rf}</button>
+                  ))}</Popup>
+                </Marker>
+              );
+            })}
+            {selected && <Polyline positions={[[home.lat, home.lon], [selected.lat, selected.lon]]} interactive={false} pathOptions={{ color: '#28204f', weight: 4, dashArray: '10 5' }} />}
           </MapContainer>
           {stations.length > 0 && <>
             <FormControl fullWidth size="small" sx={{ mt: 2 }}>
               <InputLabel id="pointing-station-label">Station</InputLabel>
-              <Select labelId="pointing-station-label" label="Station" value={selectedId} onChange={e => setSelectedId(e.target.value)}>
-                {stations.map(s => <MenuItem key={s.id} value={s.id}>{s.call} — RF {s.rf}{s.virtual ? ` (virtual ${s.virtual})` : ''} — {s.distanceKm.toFixed(1)} km</MenuItem>)}
+              <Select labelId="pointing-station-label" label="Station" value={selected?.id || ''} renderValue={() => selected ? stationLabel(selected) : ""} onChange={e => setSelectedId(e.target.value)}>
+                {visible.map(s => <MenuItem key={s.id} value={s.id}>{status(s)} · {stationLabel(s)}{s.scan && ` · Strength ${s.scan.strength}% · Quality ${s.scan.quality}%`}</MenuItem>)}
               </Select>
             </FormControl>
             {selected && <>
+              <Typography variant="subtitle2" sx={{ mt: 1 }}>{status(selected)} · {stationName(selected)}</Typography>
+              {selected.channels && <Typography variant="body2">{channelList(selected.channels)}</Typography>}
+              {selected.scan && <Typography variant="body2">
+                Last scan · Strength {selected.scan.strength}% · Quality {selected.scan.quality}%
+              </Typography>}
+              {selected.savedChannels && <Typography variant="body2">
+                Extended list only · {channelList(selected.savedChannels)}
+              </Typography>}
               <Typography variant="h6" sx={{ mt: 1 }}>
                 Aim {Math.round(selected.bearing)}° true ({compass(selected.bearing)})
               </Typography>
               <Typography variant="body2">
-                {selected.call} · {selected.distanceKm.toFixed(1)} km · RF {selected.rf} ({selected.frequencyMHz} MHz center) ·
+                {element(selected.frequencyMHz, mount)} · {aim(selected.frequencyMHz, selected.bearing, mount)}
+              </Typography>
+              <Typography variant="body2">
+                {stationName(selected)} · {selected.distanceKm.toFixed(1)} km · RF {selected.rf} ({selected.frequencyMHz} MHz center) ·
                 FCC maximum ERP {selected.erpKw ? `${selected.erpKw} kW` : 'unavailable'}
                 {selected.directional ? ' (directional transmitter)' : ''}.
                 True north differs from magnetic north; account for your local magnetic declination.
@@ -211,7 +310,10 @@ export default function PointingHelper() {
                 This uses frequency, distance and maximum ERP, not a reception prediction: actual power can be much lower due to transmitter direction,
                 terrain, buildings, trees, antenna gain, cable loss and interference.
               </Typography>}
-              <Typography variant="subtitle1" sx={{ mt: 2 }}>Ground profile: your location to {selected.call}</Typography>
+              <Typography variant="caption" display="block" sx={{ mt: 2 }}>
+                Elevation data from <a style={{ color: 'inherit' }} href="https://open-meteo.com/">Open-Meteo</a> (Copernicus DEM)
+              </Typography>
+              <Typography variant="subtitle1">Ground profile: your location to {stationName(selected)}</Typography>
               <TextField label="Your antenna height above ground (m)" type="number" size="small" value={antennaHeight}
                 onChange={e => setAntennaHeight(e.target.value)} inputProps={{ min: 0, max: 100, step: 0.5 }} sx={{ my: 1, width: 260 }} />
               {profileBusy && <Typography variant="body2">Loading elevation samples…</Typography>}

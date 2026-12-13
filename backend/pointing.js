@@ -1,3 +1,4 @@
+const { matchLineup } = require('./lineup');
 const express = require('express');
 
 const EARTH_KM = 6371.0088;
@@ -101,7 +102,7 @@ async function request(url, fetchImpl) {
   return response;
 }
 
-function router(fetchImpl = fetch) {
+function router(fetchImpl = fetch, getLineup = async () => []) {
   const api = express.Router();
   api.post('/geocode', async (req, res) => {
     const address = req.body?.address;
@@ -137,7 +138,18 @@ function router(fetchImpl = fetch) {
         dlon2: lonD, mlon2: lonM, slon2: lonS, EW: ew
       });
       const text = await (await request(url, fetchImpl)).text();
-      res.json({ stations: parseStations(text, home), radiusKm: RADIUS_KM });
+      const stations = parseStations(text, home);
+      // A shared tower location alone does not identify a broadcast.
+      try {
+        matchLineup(stations, await getLineup());
+      } catch (error) {
+        console.warn('Optional tuner lineup unavailable:', error.message);
+      }
+      let declination = null;
+      try {
+        declination = require('geomagnetism').model().point([home.lat, home.lon]).decl;
+      } catch { /* Keep the map usable outside the model date range. */ }
+      res.json({ stations, radiusKm: RADIUS_KM, declination });
     } catch (error) {
       console.error('FCC station lookup failed:', error.message);
       res.status(502).json({ error: 'FCC station lookup failed. Please try again later.' });
@@ -156,18 +168,16 @@ function router(fetchImpl = fetch) {
         const fraction = i / (PROFILE_POINTS - 1);
         return { ...interpolate(home, tower, fraction, path.angle), distanceKm: path.distanceKm * fraction };
       });
-      for (let i = 0; i < points.length; i += 5) {
-        await Promise.all(points.slice(i, i + 5).map(async point => {
-          const url = new URL('https://epqs.nationalmap.gov/v1/json');
-          url.search = new URLSearchParams({ x: point.lon, y: point.lat, units: 'Meters', wkid: '4326', includeDate: 'false' });
-          const data = await (await request(url, fetchImpl)).json();
-          const elevation = Number(data.value);
-          if (data.value === null || data.value === '' || !Number.isFinite(elevation) || elevation <= -1000000) {
-            throw new Error('Elevation data unavailable for a point');
-          }
-          point.elevationM = elevation;
-        }));
+      // Keep the whole path in one request, in receiver-to-tower order.
+      const url = new URL('https://api.open-meteo.com/v1/elevation');
+      url.searchParams.set('latitude', points.map(p => p.lat.toFixed(4)).join(','));
+      url.searchParams.set('longitude', points.map(p => p.lon.toFixed(4)).join(','));
+      const { elevation } = await (await request(url, fetchImpl)).json();
+      if (!Array.isArray(elevation) || elevation.length !== points.length ||
+          elevation.some(m => !Number.isFinite(m) || m < -500 || m > 9000)) {
+        throw new Error('Missing or invalid terrain samples');
       }
+      points.forEach((point, i) => { point.elevationM = elevation[i]; });
       res.json({ points });
     } catch (error) {
       console.error('Terrain lookup failed:', error.message);

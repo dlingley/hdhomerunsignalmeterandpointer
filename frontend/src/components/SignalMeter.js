@@ -1,3 +1,4 @@
+import ReceptionHistory from './ReceptionHistory';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Box,
@@ -260,9 +261,9 @@ function channelToFrequency(channel, region = 'us') {
 }
 
 function getSignalColor(value) {
-  if (value >= 80) return '#4CAF50';
-  if (value >= 60) return '#FF9800';
-  return '#F44336';
+  if (value >= 80) return '#65CEFF';
+  if (value >= 60) return '#FFD166';
+  return '#E9A3DA';
 }
 
 // Fold one status reading into a metric's session stats. Each metric latches its
@@ -346,7 +347,7 @@ function getChannelRange(region) {
   return { min: 2, max: 36 };                      // US: VHF 2-13, UHF 14-36
 }
 
-function SignalMeter() {
+function SignalMeter({ mount, bearings }) {
   // Load region from localStorage, default to 'us'
   const [region, setRegion] = useState(() => {
     return localStorage.getItem('hdhr-region') || 'us';
@@ -371,7 +372,7 @@ function SignalMeter() {
   const [plpInfo, setPlpInfo] = useState(null);
   const [l1Info, setL1Info] = useState(null);
   const [isAtsc3Channel, setIsAtsc3Channel] = useState(false);
-  const [antennaMode, setAntennaMode] = useState(false);
+  const [antennaMode, setAntennaMode] = useState(() => new URLSearchParams(window.location.search).get('compare') === '1');
   const [allTunersData, setAllTunersData] = useState([]);
   const [contextMenu, setContextMenu] = useState(null); // { mouseX, mouseY, program }
   // Per-channel session stats: first locked reading and high-water mark for
@@ -898,29 +899,31 @@ function SignalMeter() {
       {
         label: 'Signal',
         data: signalHistory.signal,
-        borderColor: 'rgba(76, 175, 80, 1)',
-        backgroundColor: 'rgba(76, 175, 80, 0.15)',
+        borderColor: 'rgba(101, 206, 255, 1)',
+        backgroundColor: 'rgba(101, 206, 255, 0.15)',
         borderWidth: 2,
         fill: true,
         tension: 0.4,
         pointRadius: 1.5,
         pointHoverRadius: 3,
-        pointBackgroundColor: 'rgba(76, 175, 80, 1)',
+        pointBackgroundColor: 'rgba(101, 206, 255, 1)',
         pointBorderColor: 'rgba(0, 0, 0, 0.4)',
         pointBorderWidth: 1,
         spanGaps: false
       },
       {
         label: 'SNR',
+        borderDash: [7, 4],
+        pointStyle: 'triangle',
         data: signalHistory.snr,
-        borderColor: 'rgba(255, 152, 0, 1)',
-        backgroundColor: 'rgba(255, 152, 0, 0.10)',
+        borderColor: 'rgba(255, 209, 102, 1)',
+        backgroundColor: 'rgba(255, 209, 102, 0.10)',
         borderWidth: 2,
         fill: true,
         tension: 0.4,
         pointRadius: 1.5,
         pointHoverRadius: 3,
-        pointBackgroundColor: 'rgba(255, 152, 0, 1)',
+        pointBackgroundColor: 'rgba(255, 209, 102, 1)',
         pointBorderColor: 'rgba(0, 0, 0, 0.4)',
         pointBorderWidth: 1,
         spanGaps: false
@@ -1057,7 +1060,7 @@ function SignalMeter() {
                     size="small"
                     color={antennaMode ? "primary" : "inherit"}
                   >
-                    <AntennaIcon />
+                    <AntennaIcon /> {antennaMode ? 'Single tuner' : 'Compare tuners'}
                   </Button>
                 )}
                 {showInstallButton && (
@@ -1076,10 +1079,11 @@ function SignalMeter() {
           </Card>
         </Grid>
 
+        {selectedDevice && <Grid item xs={12}><ReceptionHistory key={selectedDevice} device={selectedDevice} /></Grid>}
         {/* Antenna Tuning Mode */}
         {antennaMode && selectedDevice && (
           <Grid item xs={12}>
-            <AntennaMode allTunersData={allTunersData} />
+            <AntennaMode mount={mount} bearings={bearings} key={selectedDevice} device={selectedDevice} allTunersData={allTunersData} />
           </Grid>
         )}
 
